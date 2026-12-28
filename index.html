@@ -98,6 +98,9 @@ th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}th:fi
 <section class="card"><h2>สรุปรายเดือน</h2><div style="overflow-x:auto"><table><thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead><tbody id="byMonth"></tbody></table></div></section>
 <section class="card"><h2>รายงาน</h2><p class="note">ออกรายงานตามช่วงเวลาที่เลือกด้านบน</p>
 <div class="bar"><button class="primary" id="report">พิมพ์รายงาน</button><button id="csv">ส่งออก Excel (CSV)</button></div>
+<div class="bar" style="margin-top:8px"><button id="backup">สำรองข้อมูล</button><button id="restore">กู้คืนข้อมูล</button></div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<p class="note">สำรองข้อมูลจะเก็บทุกรายการเป็นไฟล์ กู้คืนจะเพิ่มรายการจากไฟล์ โดยไม่ลบรายการที่มีอยู่</p>
 <p class="note" id="msg" role="status"></p></section>
 </div>
 </div>
@@ -224,6 +227,22 @@ $('csv').onclick=()=>{
  const cell=v=>{v=String(v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
  const rows=[['วันที่','ประเภท','หมวดหมู่','รายละเอียด','รายรับ','รายจ่าย'],...selected().reverse().map(x=>[x.d,x.t==='in'?'รายรับ':'รายจ่าย',x.c||'',x.n||'',x.t==='in'?(x.a/100).toFixed(2):'',x.t==='out'?(x.a/100).toFixed(2):''])];
  save(`money-${fileTag()}.csv`,'\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'ดาวน์โหลดไฟล์ CSV แล้ว');
+};
+
+$('backup').onclick=()=>{
+ if(!items.length){$('msg').textContent='ยังไม่มีรายการให้สำรอง';return}
+ save(`money-backup-${today()}.json`,JSON.stringify({app:'moneybook',items}),'สำรอง '+items.length+' รายการแล้ว (ดูในโฟลเดอร์ดาวน์โหลด)');
+};
+$('restore').onclick=()=>{if(store)$('file').click()};
+$('file').onchange=async()=>{
+ const f=$('file').files[0];$('file').value='';if(!f)return;
+ let list;
+ try{const j=JSON.parse(await f.text());list=j.app==='moneybook'&&j.items.filter(x=>valid(x)&&x.a>0&&/^[\w-]{1,40}$/.test(x.id))}catch(_){}
+ if(!list||!list.length){$('msg').textContent='ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอพ';return}
+ $('msg').textContent='กำลังกู้คืน…';let n=0;
+ try{for(const x of list){await store.put({id:x.id,t:x.t,d:x.d,a:x.a,c:String(x.c||'').slice(0,40),n:String(x.n||'').slice(0,120),at:+x.at||0});n++}
+  $('mode').value='all';render();setType(type);$('msg').textContent='กู้คืน '+n+' รายการแล้ว'}
+ catch(_){$('msg').textContent='กู้คืนได้ '+n+' จาก '+list.length+' รายการ ลองกู้คืนอีกครั้ง'}
 };
 
 function localStore(){
