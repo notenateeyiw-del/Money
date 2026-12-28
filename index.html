@@ -96,6 +96,12 @@ th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}th:fi
 <div class="bar"><input id="q" type="search" placeholder="ค้นหา" aria-label="ค้นหา"><select id="ft" aria-label="ประเภท"><option value="">ทุกประเภท</option><option value="in">รายรับ</option><option value="out">รายจ่าย</option></select></div>
 <ul id="list"></ul></section>
 <section class="card"><h2>สรุปรายเดือน</h2><div style="overflow-x:auto"><table><thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead><tbody id="byMonth"></tbody></table></div></section>
+<section class="card" id="saving"><h2>ออมเงิน</h2>
+<p class="note">เงินออมไม่นับเป็นรายจ่าย</p>
+<p>ออมแล้วรวม <b id="svTotal">0.00</b> บาท<br><span class="note">คงเหลือหลังกันเงินออม (ทุกช่วงเวลา) <span id="svFree">0.00</span> บาท</span></p>
+<div id="goals"></div>
+<div class="bar" style="margin-top:10px"><input id="gName" maxlength="60" placeholder="ชื่อเป้าหมาย เช่น ซื้อมือถือ" aria-label="ชื่อเป้าหมาย"><input id="gTarget" class="money" inputmode="decimal" autocomplete="off" placeholder="เป้าหมาย (บาท)" aria-label="จำนวนเป้าหมาย"><button class="primary" id="gAdd" disabled>สร้างเป้าหมาย</button></div>
+<p class="note out" id="gErr" role="alert"></p></section>
 <section class="card"><h2>รายงาน</h2><p class="note">ออกรายงานตามช่วงเวลาที่เลือกด้านบน</p>
 <div class="bar"><button class="primary" id="report">พิมพ์รายงาน</button><button id="csv">ส่งออก Excel (CSV)</button></div>
 <div class="bar" style="margin-top:8px"><button id="backup">สำรองข้อมูล</button><button id="restore">กู้คืนข้อมูล</button></div>
@@ -109,14 +115,14 @@ th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}th:fi
 const $=id=>document.getElementById(id);
 const KEY='moneybook.v1';
 const CATS={in:['เงินเดือน','ค้าขาย','งานเสริม','โบนัส','อื่นๆ'],out:['อาหาร','เดินทาง','ของใช้','ค่าบ้าน','ค่าน้ำค่าไฟ','สุขภาพ','อื่นๆ']};
-let items=[],type='out',editing=null,store=null,dl=null;
+let items=[],savings=[],type='out',editing=null,store=null,dl=null;
 const pad=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const money=s=>(s/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
 const thDate=d=>new Date(d+'T00:00').toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'});
 const thMonth=m=>new Date(m+'-01T00:00').toLocaleDateString('th-TH',{month:'long',year:'numeric'});
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const valid=x=>x&&(x.t==='in'||x.t==='out')&&Number.isSafeInteger(x.a)&&/^\d{4}-\d\d-\d\d$/.test(x.d);
+const valid=x=>x&&['in','out','goal','sv'].includes(x.t)&&Number.isSafeInteger(x.a)&&/^\d{4}-\d\d-\d\d$/.test(x.d);
 const sum=(l,t)=>l.reduce((s,x)=>x.t===t?s+x.a:s,0);
 
 function inRange(x){
@@ -137,7 +143,21 @@ const selected=()=>items.filter(inRange).sort((a,b)=>b.d.localeCompare(a.d)||(b.
 function groups(list,key){const g={};for(const x of list){const k=key(x);(g[k]=g[k]||[]).push(x)}return g}
 function catRows(list,t){return Object.entries(groups(list.filter(x=>x.t===t),x=>x.c||'อื่นๆ')).map(([c,l])=>[c,sum(l,t)]).sort((a,b)=>b[1]-a[1])}
 
+const isTx=x=>x.t==='in'||x.t==='out';
+function setAll(l){items=l.filter(isTx);savings=l.filter(x=>!isTx(x))}
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const goals=()=>savings.filter(x=>x.t==='goal').sort((a,b)=>(a.at||0)-(b.at||0));
+const saved=id=>savings.reduce((s,x)=>x.t==='sv'&&x.g===id?s+x.a:s,0);
+const cents=v=>{const r=v.replace(/,/g,'');const a=Math.round(Number(r)*100);return /^\d+(\.\d{0,2})?$/.test(r)&&a>0&&Number.isSafeInteger(a)?a:0};
+function renderSavings(){
+ const typed={};document.querySelectorAll('#goals [data-id]').forEach(e=>typed[e.dataset.id]=e.querySelector('input').value);
+ const total=goals().reduce((s,g)=>s+saved(g.id),0);
+ $('svTotal').textContent=money(total);$('svFree').textContent=money(sum(items,'in')-sum(items,'out')-total);
+ $('goals').innerHTML=goals().map(g=>{const v=saved(g.id),p=g.a>0?Math.floor(v*100/g.a):0;
+  return `<div class="cat" data-id="${esc(g.id)}" style="border-top:1px solid var(--line);padding-top:8px"><div><b>${esc(g.n)}</b><span>${p}%</span></div><div class="track"><i style="width:${Math.max(0,Math.min(p,100))}%;background:var(--acc)"></i></div><div class="note">${money(v)} จาก ${money(g.a)} บาท · ${v>=g.a?'ครบเป้าแล้ว 🎉':'ขาดอีก '+money(g.a-v)}</div><div class="bar" style="margin-top:6px"><input class="money" inputmode="decimal" autocomplete="off" placeholder="จำนวนเงิน" aria-label="จำนวนเงินฝากหรือถอน" value="${esc(typed[g.id]||'')}"><button data-act="in">ฝาก</button><button data-act="out">ถอน</button><button data-act="del">ลบ</button></div></div>`}).join('')||'<p class="note">ยังไม่มีเป้าหมาย สร้างอันแรกได้ด้านล่าง</p>';
+}
 function render(){
+ renderSavings();
  const years=[...new Set([today().slice(0,4),...items.map(x=>x.d.slice(0,4))])].sort().reverse();
  const y=$('year').value||years[0];
  $('year').innerHTML=years.map(v=>`<option value="${v}">${+v+543}</option>`).join('');
@@ -165,11 +185,37 @@ function commas(v){
  const int=(p<0?c:c.slice(0,p)).slice(0,12).replace(/\B(?=(\d{3})+(?!\d))/g,',');
  return p<0?int:int+'.'+c.slice(p+1).replace(/\./g,'').slice(0,2);
 }
-$('amount').oninput=e=>{
- const el=e.target,keep=el.value.slice(0,el.selectionStart).replace(/[^\d.]/g,'').length;
+const formatInput=e=>{
+ const el=e.target;if(el.id!=='amount'&&!el.classList.contains('money'))return;
+ const keep=el.value.slice(0,el.selectionStart).replace(/[^\d.]/g,'').length;
  el.value=commas(el.value);
  let pos=0,n=0;while(pos<el.value.length&&n<keep){if(el.value[pos]!==',')n++;pos++}
  el.setSelectionRange(pos,pos);
+};
+document.addEventListener('input',formatInput);
+$('gAdd').onclick=async()=>{
+ const n=$('gName').value.trim(),a=cents($('gTarget').value);
+ if(!store)return;
+ if(!n||!a){$('gErr').textContent='กรอกชื่อและจำนวนเป้าหมาย';return}
+ $('gErr').textContent='';$('gAdd').disabled=true;
+ try{await store.put({id:newId(),t:'goal',d:today(),a,n,at:Date.now()});$('gName').value=$('gTarget').value=''}catch(_){$('gErr').textContent='บันทึกไม่สำเร็จ'}
+ $('gAdd').disabled=false;
+};
+let busy=false;
+$('goals').onclick=async e=>{
+ const b=e.target.closest('button');if(!b||busy)return;
+ const box=b.closest('[data-id]'),id=box.dataset.id,input=box.querySelector('input'),act=b.dataset.act;
+ $('gErr').textContent='';
+ if(act==='del'){
+  if(!b.dataset.armed){b.dataset.armed=1;b.textContent='กดอีกครั้ง';setTimeout(()=>{delete b.dataset.armed;b.textContent='ลบ'},4000);return}
+  busy=true;try{for(const x of savings.filter(x=>x.g===id))await store.del(x.id);await store.del(id)}catch(_){$('gErr').textContent='ลบไม่สำเร็จ'}busy=false;return;
+ }
+ const a=cents(input.value);
+ if(!a){$('gErr').textContent='กรอกจำนวนเงินก่อนกดฝากหรือถอน';return}
+ if(act==='out'&&a>saved(id)){$('gErr').textContent='ถอนได้ไม่เกินยอดที่ออมไว้';return}
+ busy=true;const text=input.value;input.value='';
+ try{await store.put({id:newId(),t:'sv',g:id,d:today(),a:act==='in'?a:-a,at:Date.now()})}catch(_){input.value=text;$('gErr').textContent='บันทึกไม่สำเร็จ'}
+ busy=false;
 };
 function setType(t){
  type=t;
@@ -221,7 +267,7 @@ function reportHTML(){
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
-<meta name="theme-color" content="#1d4ed8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>รายงานรายรับรายจ่าย</title><style>@page{size:A4;margin:14mm}body{font:14px/1.5 Sarabun,Tahoma,sans-serif;color:#000;background:#fff;max-width:760px;margin:auto;padding:12px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}.r{text-align:right;white-space:nowrap}thead{display:table-header-group}tr{break-inside:avoid}button{font:inherit;padding:10px 20px;margin-bottom:12px}@media print{button{display:none}body{padding:0}}</style></head><body><button onclick="print()">พิมพ์ / บันทึกเป็น PDF</button><h1>รายงานรายรับรายจ่าย</h1><div>ช่วงเวลา: ${esc(periodName())} · พิมพ์เมื่อ ${thDate(today())}</div><h2>สรุปยอด</h2><table><tr><td>รายรับรวม</td><td class="r">${money(i)}</td></tr><tr><td>รายจ่ายรวม</td><td class="r">${money(o)}</td></tr><tr><th>คงเหลือ</th><th class="r">${money(i-o)}</th></tr></table>${cat('in','รายรับ')}${cat('out','รายจ่าย')}<h2>รายการทั้งหมด (${list.length})</h2><table><thead><tr><th>วันที่</th><th>หมวดหมู่ / รายละเอียด</th><th class="r">รายรับ</th><th class="r">รายจ่าย</th></tr></thead><tbody>${list.map(x=>`<tr><td>${thDate(x.d)}</td><td>${esc(x.c||'อื่นๆ')}${x.n?' – '+esc(x.n):''}</td><td class="r">${x.t==='in'?money(x.a):''}</td><td class="r">${x.t==='out'?money(x.a):''}</td></tr>`).join('')}</tbody></table></body></html>`;
+<meta name="theme-color" content="#1d4ed8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>รายงานรายรับรายจ่าย</title><style>@page{size:A4;margin:14mm}body{font:14px/1.5 Sarabun,Tahoma,sans-serif;color:#000;background:#fff;max-width:760px;margin:auto;padding:12px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}.r{text-align:right;white-space:nowrap}thead{display:table-header-group}tr{break-inside:avoid}button{font:inherit;padding:10px 20px;margin-bottom:12px}@media print{button{display:none}body{padding:0}}</style></head><body><button onclick="print()">พิมพ์ / บันทึกเป็น PDF</button><h1>รายงานรายรับรายจ่าย</h1><div>ช่วงเวลา: ${esc(periodName())} · พิมพ์เมื่อ ${thDate(today())}</div><h2>สรุปยอด</h2><table><tr><td>รายรับรวม</td><td class="r">${money(i)}</td></tr><tr><td>รายจ่ายรวม</td><td class="r">${money(o)}</td></tr><tr><th>คงเหลือ</th><th class="r">${money(i-o)}</th></tr></table>${cat('in','รายรับ')}${cat('out','รายจ่าย')}${goals().length?`<h2>เงินออม (ยอดสะสมทั้งหมด)</h2><table><tr><th>เป้าหมาย</th><th class="r">ออมแล้ว</th><th class="r">เป้า</th></tr>${goals().map(g=>`<tr><td>${esc(g.n)}</td><td class="r">${money(saved(g.id))}</td><td class="r">${money(g.a)}</td></tr>`).join('')}</table>`:''}<h2>รายการทั้งหมด (${list.length})</h2><table><thead><tr><th>วันที่</th><th>หมวดหมู่ / รายละเอียด</th><th class="r">รายรับ</th><th class="r">รายจ่าย</th></tr></thead><tbody>${list.map(x=>`<tr><td>${thDate(x.d)}</td><td>${esc(x.c||'อื่นๆ')}${x.n?' – '+esc(x.n):''}</td><td class="r">${x.t==='in'?money(x.a):''}</td><td class="r">${x.t==='out'?money(x.a):''}</td></tr>`).join('')}</tbody></table></body></html>`;
 }
 const fileTag=()=>$('mode').value==='month'&&$('month').value?$('month').value:today();
 async function save(filename,data,done){
@@ -241,28 +287,29 @@ $('csv').onclick=()=>{
 };
 
 $('backup').onclick=()=>{
- if(!items.length){$('msg').textContent='ยังไม่มีรายการให้สำรอง';return}
- save(`money-backup-${today()}.json`,JSON.stringify({app:'moneybook',items}),'สำรอง '+items.length+' รายการแล้ว (ดูในโฟลเดอร์ดาวน์โหลด)');
+ const all=[...items,...savings];
+ if(!all.length){$('msg').textContent='ยังไม่มีรายการให้สำรอง';return}
+ save(`money-backup-${today()}.json`,JSON.stringify({app:'moneybook',items:all}),'สำรอง '+all.length+' รายการแล้ว (ดูในโฟลเดอร์ดาวน์โหลด)');
 };
 $('restore').onclick=()=>{if(store)$('file').click()};
 $('file').onchange=async()=>{
  const f=$('file').files[0];$('file').value='';if(!f)return;
  let list;
- try{const j=JSON.parse(await f.text());list=j.app==='moneybook'&&j.items.filter(x=>valid(x)&&x.a>0&&/^[\w-]{1,40}$/.test(x.id))}catch(_){}
+ try{const j=JSON.parse(await f.text());list=j.app==='moneybook'&&j.items.filter(x=>valid(x)&&(x.t==='sv'?x.a!==0:x.a>0)&&/^[\w-]{1,40}$/.test(x.id))}catch(_){}
  if(!list||!list.length){$('msg').textContent='ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอพ';return}
  $('msg').textContent='กำลังกู้คืน…';let n=0;
- try{for(const x of list){await store.put({id:x.id,t:x.t,d:x.d,a:x.a,c:String(x.c||'').slice(0,40),n:String(x.n||'').slice(0,120),at:+x.at||0});n++}
+ try{for(const x of list){await store.put({id:x.id,t:x.t,d:x.d,a:x.a,c:String(x.c||'').slice(0,40),n:String(x.n||'').slice(0,120),at:+x.at||0,...(x.t==='sv'?{g:String(x.g||'').slice(0,40)}:{})});n++}
   $('mode').value='all';render();setType(type);$('msg').textContent='กู้คืน '+n+' รายการแล้ว'}
  catch(_){$('msg').textContent='กู้คืนได้ '+n+' จาก '+list.length+' รายการ ลองกู้คืนอีกครั้ง'}
 };
 
 function localStore(){
  const read=()=>{try{return(JSON.parse(localStorage.getItem(KEY))||[]).filter(valid)}catch(_){return[]}};
- const write=l=>{localStorage.setItem(KEY,JSON.stringify(l));items=l;render()};
+ const write=l=>{localStorage.setItem(KEY,JSON.stringify(l));setAll(l);render()};
  store={put:async x=>write([...read().filter(v=>v.id!==x.id),x]),del:async id=>write(read().filter(v=>v.id!==id))};
- items=read();ready('ข้อมูลเก็บในเบราว์เซอร์ของเครื่องนี้เท่านั้น ไม่ซิงก์ข้ามเครื่อง');
+ setAll(read());ready('ข้อมูลเก็บในเบราว์เซอร์ของเครื่องนี้เท่านั้น ไม่ซิงก์ข้ามเครื่อง');
 }
-function ready(text){$('status').textContent=text;$('save').disabled=false;setType(type);render()}
+function ready(text){$('status').textContent=text;$('save').disabled=$('gAdd').disabled=false;setType(type);render()}
 async function init(){
  if(!window.claude?.use)return localStore();
  const got=await Promise.race([Promise.all([claude.use('db'),claude.use('user')]),new Promise(r=>setTimeout(()=>r([null,null]),10000))]);
@@ -273,7 +320,7 @@ async function init(){
  store={put:x=>{const{id,...v}=x;return db.doc(col+'/'+id).set(v)},del:id=>db.doc(col+'/'+id).delete()};
  $('status').textContent='กำลังโหลดรายการ…';
  db.collection(col).onSnapshot(s=>{
-  items=s.docs.map(d=>({...d.data(),id:d.id})).filter(valid);
+  setAll(s.docs.map(d=>({...d.data(),id:d.id})).filter(valid));
   ready('ซิงก์กับบัญชี Claude ของคุณ เปิดได้ทั้งคอมและมือถือ');
  },()=>{$('status').textContent='โหลดข้อมูลไม่สำเร็จ ลองเปิดหน้าใหม่'});
 }
