@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#1d4ed8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>บัญชีรายรับรายจ่าย</title>
+<meta name="claude:search" content="แอพบัญชีรายรับรายจ่ายภาษาไทย บันทึกรายการ คำนวณยอดรวมและคงเหลืออัตโนมัติ สรุปตามหมวดหมู่และรายเดือน ออกรายงานสำหรับพิมพ์และส่งออก CSV. Income and expense tracker.">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef4fd;--card:#fff;--ink:#10213f;--mute:#566887;--line:#d4e1f5;--in:#0b7a53;--out:#c0392b;--acc:#1d4ed8;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1426;--card:#132039;--ink:#e6eefc;--mute:#95a9cc;--line:#263a61;--in:#4fd19c;--out:#ff8478;--acc:#7fb0ff;--on:#08142b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Sarabun,system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+input,select{width:100%;min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
+button.primary{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:700}
+button:disabled{opacity:.5}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{max-width:1100px;margin:auto;padding:16px;display:grid;gap:14px}
+h1{margin:0;font-size:1.5rem}h2{margin:0 0 10px;font-size:1.05rem}
+.note{color:var(--mute);font-size:.85rem;margin:0}
+header{background:var(--acc);color:var(--on);border-radius:12px;padding:12px 16px}header .note{color:var(--on)}
+h2{color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.bar{display:flex;gap:8px;flex-wrap:wrap}.bar>*{flex:1 1 140px;width:auto}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{padding:12px}.stat span{color:var(--mute);font-size:.85rem}.stat b{display:block;font-size:clamp(1rem,4.2vw,1.8rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.in{color:var(--in)}.out{color:var(--out)}
+.cols{display:grid;grid-template-columns:340px minmax(0,1fr);gap:14px;align-items:start}
+.cols>div{display:grid;gap:14px;min-width:0}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}.stats{gap:6px}.stat{padding:8px}}
+</style>
+<main>
+<header><h1>บัญชีรายรับรายจ่าย</h1><p class="note" id="status">กำลังเปิดข้อมูล…</p></header>
+<div class="bar" aria-label="ช่วงเวลา">
+<select id="mode" aria-label="ดูตาม"><option value="month">รายเดือน</option><option value="year">รายปี</option><option value="range">กำหนดช่วงวัน</option><option value="all">ทั้งหมด</option></select>
+<input type="month" id="month" aria-label="เดือน">
+<select id="year" aria-label="ปี" hidden></select>
+<input type="date" id="from" aria-label="ตั้งแต่วันที่" hidden>
+<input type="date" id="to" aria-label="ถึงวันที่" hidden>
+</div>
+<div class="stats">
+<div class="card stat"><span>รายรับ</span><b class="in" id="sIn">0.00</b></div>
+<div class="card stat"><span>รายจ่าย</span><b class="out" id="sOut">0.00</b></div>
+<div class="card stat"><span>คงเหลือ</span><b id="sNet">0.00</b></div>
+</div>
+<div class="cols">
+<div>
+<style>
+form{display:grid;gap:10px}label{display:grid;gap:2px;font-size:.85rem;color:var(--mute)}label>*{font-size:1rem;color:var(--ink)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg button[aria-pressed=true][data-t=in]{background:var(--in);color:var(--on);border-color:var(--in)}
+.seg button[aria-pressed=true][data-t=out]{background:var(--out);color:var(--on);border-color:var(--out)}
+</style>
+<section class="card"><h2 id="formTitle">เพิ่มรายการ</h2>
+<form id="form" novalidate>
+<div class="seg"><button type="button" data-t="in" aria-pressed="false">รายรับ</button><button type="button" data-t="out" aria-pressed="true">รายจ่าย</button></div>
+<label>จำนวนเงิน (บาท)<input id="amount" inputmode="decimal" autocomplete="off" placeholder="0.00"></label>
+<label>วันที่<input type="date" id="date"></label>
+<label>หมวดหมู่<input id="cat" list="cats" maxlength="40" autocomplete="off" placeholder="เลือกหรือพิมพ์เอง"></label>
+<datalist id="cats"></datalist>
+<div class="bar" id="chips"></div>
+<label>รายละเอียด<input id="desc" maxlength="120" autocomplete="off"></label>
+<p class="note out" id="err" role="alert"></p>
+<button class="primary" id="save" disabled>บันทึก</button>
+<button type="button" id="cancel" hidden>ยกเลิกการแก้ไข</button>
+</form></section>
+<style>
+.cat{margin-bottom:8px}.cat div{display:flex;justify-content:space-between;gap:8px}
+.track{height:7px;border-radius:4px;background:var(--line);overflow:hidden}.track i{display:block;height:100%}
+#chips button{flex:0 0 auto;min-height:36px;padding:4px 10px;font-size:.9rem}
+</style>
+<section class="card"><h2>สรุปตามหมวดหมู่</h2><div id="byCat"></div></section>
+</div>
+<div>
+<style>
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+li .amt{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+li .acts{grid-column:1/-1;display:flex;gap:6px;justify-content:flex-end}
+li .acts button{min-height:34px;padding:2px 12px;font-size:.85rem}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.9rem}
+th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+</style>
+<section class="card"><h2>รายการ <span class="note" id="count"></span></h2>
+<div class="bar"><input id="q" type="search" placeholder="ค้นหา" aria-label="ค้นหา"><select id="ft" aria-label="ประเภท"><option value="">ทุกประเภท</option><option value="in">รายรับ</option><option value="out">รายจ่าย</option></select></div>
+<ul id="list"></ul></section>
+<section class="card"><h2>สรุปรายเดือน</h2><div style="overflow-x:auto"><table><thead><tr><th>เดือน</th><th>รายรับ</th><th>รายจ่าย</th><th>คงเหลือ</th></tr></thead><tbody id="byMonth"></tbody></table></div></section>
+<section class="card"><h2>รายงาน</h2><p class="note">ออกรายงานตามช่วงเวลาที่เลือกด้านบน</p>
+<div class="bar"><button class="primary" id="report">พิมพ์รายงาน</button><button id="csv">ส่งออก Excel (CSV)</button></div>
+<p class="note" id="msg" role="status"></p></section>
+</div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const KEY='moneybook.v1';
+const CATS={in:['เงินเดือน','ค้าขาย','งานเสริม','โบนัส','อื่นๆ'],out:['อาหาร','เดินทาง','ของใช้','ค่าบ้าน','ค่าน้ำค่าไฟ','สุขภาพ','อื่นๆ']};
+let items=[],type='out',editing=null,store=null,dl=null;
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const money=s=>(s/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const thDate=d=>new Date(d+'T00:00').toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'});
+const thMonth=m=>new Date(m+'-01T00:00').toLocaleDateString('th-TH',{month:'long',year:'numeric'});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const valid=x=>x&&(x.t==='in'||x.t==='out')&&Number.isSafeInteger(x.a)&&/^\d{4}-\d\d-\d\d$/.test(x.d);
+const sum=(l,t)=>l.reduce((s,x)=>x.t===t?s+x.a:s,0);
+
+function inRange(x){
+ const m=$('mode').value;
+ if(m==='month')return !$('month').value||x.d.startsWith($('month').value);
+ if(m==='year')return x.d.startsWith($('year').value);
+ if(m==='range')return(!$('from').value||x.d>=$('from').value)&&(!$('to').value||x.d<=$('to').value);
+ return true;
+}
+function periodName(){
+ const m=$('mode').value;
+ if(m==='month')return $('month').value?thMonth($('month').value):'ทั้งหมด';
+ if(m==='year')return 'ปี '+(+$('year').value+543);
+ if(m==='range')return ($('from').value?thDate($('from').value):'เริ่มต้น')+' ถึง '+($('to').value?thDate($('to').value):'ปัจจุบัน');
+ return 'ทั้งหมด';
+}
+const selected=()=>items.filter(inRange).sort((a,b)=>b.d.localeCompare(a.d)||(b.at||0)-(a.at||0));
+function groups(list,key){const g={};for(const x of list){const k=key(x);(g[k]=g[k]||[]).push(x)}return g}
+function catRows(list,t){return Object.entries(groups(list.filter(x=>x.t===t),x=>x.c||'อื่นๆ')).map(([c,l])=>[c,sum(l,t)]).sort((a,b)=>b[1]-a[1])}
+
+function render(){
+ const years=[...new Set([today().slice(0,4),...items.map(x=>x.d.slice(0,4))])].sort().reverse();
+ const y=$('year').value||years[0];
+ $('year').innerHTML=years.map(v=>`<option value="${v}">${+v+543}</option>`).join('');
+ $('year').value=years.includes(y)?y:years[0];
+ const m=$('mode').value;
+ $('month').hidden=m!=='month';$('year').hidden=m!=='year';$('from').hidden=$('to').hidden=m!=='range';
+ const list=selected(),i=sum(list,'in'),o=sum(list,'out');
+ $('sIn').textContent=money(i);$('sOut').textContent=money(o);$('sNet').textContent=money(i-o);$('sNet').className=i<o?'out':'';
+ let h='';
+ for(const [t,name,total] of [['out','รายจ่าย',o],['in','รายรับ',i]]){
+  const r=catRows(list,t);if(!r.length)continue;
+  h+=`<p class="note">${name}</p>`+r.map(([c,v])=>`<div class="cat"><div><span>${esc(c)}</span><span>${money(v)} (${Math.round(v*100/total||0)}%)</span></div><div class="track"><i style="width:${v*100/total||0}%;background:var(--${t})"></i></div></div>`).join('');
+ }
+ $('byCat').innerHTML=h||'<p class="note">ยังไม่มีข้อมูลในช่วงนี้</p>';
+ const q=$('q').value.trim().toLowerCase(),ft=$('ft').value;
+ const shown=list.filter(x=>(!ft||x.t===ft)&&(!q||((x.c||'')+' '+(x.n||'')).toLowerCase().includes(q)));
+ $('count').textContent=shown.length+' รายการ';
+ $('list').innerHTML=shown.map(x=>`<li data-id="${esc(x.id)}"><div><b>${esc(x.c||'อื่นๆ')}</b> ${esc(x.n||'')}<div class="note">${thDate(x.d)}</div></div><div class="amt ${x.t}">${x.t==='in'?'+':'−'}${money(x.a)}</div><div class="acts"><button data-act="edit">แก้ไข</button><button data-act="del">ลบ</button></div></li>`).join('')||'<li><span class="note">ยังไม่มีรายการ เพิ่มรายการแรกได้จากแบบฟอร์ม “เพิ่มรายการ”</span></li>';
+ const months=Object.entries(groups(items,x=>x.d.slice(0,7))).sort((a,b)=>b[0].localeCompare(a[0]));
+ $('byMonth').innerHTML=months.map(([k,l])=>{const a=sum(l,'in'),b=sum(l,'out');return `<tr><td>${thMonth(k)}</td><td class="in">${money(a)}</td><td class="out">${money(b)}</td><td>${money(a-b)}</td></tr>`}).join('')||'<tr><td colspan="4">ยังไม่มีข้อมูล</td></tr>';
+}
+
+function setType(t){
+ type=t;
+ document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));
+ const cats=[...new Set([...CATS[t],...items.filter(x=>x.t===t).map(x=>x.c).filter(Boolean)])];
+ $('cats').innerHTML=cats.map(c=>`<option value="${esc(c)}">`).join('');
+ $('chips').innerHTML=CATS[t].map(c=>`<button type="button">${c}</button>`).join('');
+}
+function reset(){
+ editing=null;$('amount').value=$('cat').value=$('desc').value='';$('date').value=today();
+ $('formTitle').textContent='เพิ่มรายการ';$('cancel').hidden=true;$('err').textContent='';
+}
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>setType(b.dataset.t));
+$('chips').onclick=e=>{if(e.target.tagName==='BUTTON')$('cat').value=e.target.textContent};
+$('cancel').onclick=reset;
+$('form').onsubmit=async e=>{
+ e.preventDefault();if(!store)return;
+ const raw=$('amount').value.replace(/[,\s]/g,''),a=Math.round(Number(raw)*100),d=$('date').value;
+ if(!/^\d+(\.\d{1,2})?$/.test(raw)||a<=0||!Number.isSafeInteger(a)){$('err').textContent='กรอกจำนวนเงินเป็นตัวเลขมากกว่า 0';return}
+ if(!d){$('err').textContent='เลือกวันที่';return}
+ const old=items.find(x=>x.id===editing);
+ const x={id:editing||Date.now().toString(36)+Math.random().toString(36).slice(2,7),t:type,d,a,c:$('cat').value.trim()||'อื่นๆ',n:$('desc').value.trim(),at:old?old.at:Date.now()};
+ $('save').disabled=true;$('err').textContent='';
+ try{
+  await store.put(x);
+  if($('mode').value==='month')$('month').value=d.slice(0,7);
+  if($('mode').value==='year'){render();$('year').value=d.slice(0,4)}
+  reset();setType(type);render();
+ }catch(_){$('err').textContent='บันทึกไม่สำเร็จ ลองอีกครั้ง'}
+ $('save').disabled=false;
+};
+let armed=null;
+$('list').onclick=async e=>{
+ const b=e.target.closest('button');if(!b)return;
+ const id=b.closest('li').dataset.id,x=items.find(v=>v.id===id);if(!x)return;
+ if(b.dataset.act==='edit'){
+  editing=id;setType(x.t);$('amount').value=(x.a/100).toFixed(2);$('date').value=x.d;$('cat').value=x.c||'';$('desc').value=x.n||'';
+  $('formTitle').textContent='แก้ไขรายการ';$('cancel').hidden=false;$('form').scrollIntoView({behavior:'smooth'});
+ }else if(armed!==b){armed=b;b.textContent='กดอีกครั้งเพื่อลบ';setTimeout(()=>{if(armed===b)armed=null;b.textContent='ลบ'},4000)}
+ else{armed=null;try{await store.del(id);if(editing===id)reset()}catch(_){$('msg').textContent='ลบไม่สำเร็จ'}}
+};
+['mode','month','year','from','to','ft'].forEach(i=>$(i).onchange=render);
+$('q').oninput=render;
+
+function reportHTML(){
+ const list=selected().slice().reverse(),i=sum(list,'in'),o=sum(list,'out');
+ const cat=(t,n)=>{const r=catRows(list,t);return r.length?`<h2>${n}ตามหมวดหมู่</h2><table>${r.map(([c,v])=>`<tr><td>${esc(c)}</td><td class="r">${money(v)}</td></tr>`).join('')}</table>`:''};
+ return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#1d4ed8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>รายงานรายรับรายจ่าย</title><style>@page{size:A4;margin:14mm}body{font:14px/1.5 Sarabun,Tahoma,sans-serif;color:#000;background:#fff;max-width:760px;margin:auto;padding:12px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:18px 0 6px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}.r{text-align:right;white-space:nowrap}thead{display:table-header-group}tr{break-inside:avoid}button{font:inherit;padding:10px 20px;margin-bottom:12px}@media print{button{display:none}body{padding:0}}</style></head><body><button onclick="print()">พิมพ์ / บันทึกเป็น PDF</button><h1>รายงานรายรับรายจ่าย</h1><div>ช่วงเวลา: ${esc(periodName())} · พิมพ์เมื่อ ${thDate(today())}</div><h2>สรุปยอด</h2><table><tr><td>รายรับรวม</td><td class="r">${money(i)}</td></tr><tr><td>รายจ่ายรวม</td><td class="r">${money(o)}</td></tr><tr><th>คงเหลือ</th><th class="r">${money(i-o)}</th></tr></table>${cat('in','รายรับ')}${cat('out','รายจ่าย')}<h2>รายการทั้งหมด (${list.length})</h2><table><thead><tr><th>วันที่</th><th>หมวดหมู่ / รายละเอียด</th><th class="r">รายรับ</th><th class="r">รายจ่าย</th></tr></thead><tbody>${list.map(x=>`<tr><td>${thDate(x.d)}</td><td>${esc(x.c||'อื่นๆ')}${x.n?' – '+esc(x.n):''}</td><td class="r">${x.t==='in'?money(x.a):''}</td><td class="r">${x.t==='out'?money(x.a):''}</td></tr>`).join('')}</tbody></table></body></html>`;
+}
+const fileTag=()=>$('mode').value==='month'&&$('month').value?$('month').value:today();
+async function save(filename,data,done){
+ $('msg').textContent='';
+ try{
+  if(dl)await dl.save({filename,data});
+  else if(window.claude){$('msg').textContent='หน้านี้ยังดาวน์โหลดไม่ได้ ลองเปิดในเบราว์เซอร์';return}
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=filename;a.click()}
+  $('msg').textContent=done;
+ }catch(e){$('msg').textContent=e&&e.code==='declined'?'ยกเลิกการดาวน์โหลด':'ดาวน์โหลดไม่สำเร็จ ลองเปิดในเบราว์เซอร์แล้วลองใหม่'}
+}
+$('report').onclick=()=>save(`report-${fileTag()}.html`,reportHTML(),'ดาวน์โหลดแล้ว: เปิดไฟล์รายงาน แล้วกดปุ่ม “พิมพ์ / บันทึกเป็น PDF”');
+$('csv').onclick=()=>{
+ const cell=v=>{v=String(v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+ const rows=[['วันที่','ประเภท','หมวดหมู่','รายละเอียด','รายรับ','รายจ่าย'],...selected().reverse().map(x=>[x.d,x.t==='in'?'รายรับ':'รายจ่าย',x.c||'',x.n||'',x.t==='in'?(x.a/100).toFixed(2):'',x.t==='out'?(x.a/100).toFixed(2):''])];
+ save(`money-${fileTag()}.csv`,'\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'ดาวน์โหลดไฟล์ CSV แล้ว');
+};
+
+function localStore(){
+ const read=()=>{try{return(JSON.parse(localStorage.getItem(KEY))||[]).filter(valid)}catch(_){return[]}};
+ const write=l=>{localStorage.setItem(KEY,JSON.stringify(l));items=l;render()};
+ store={put:async x=>write([...read().filter(v=>v.id!==x.id),x]),del:async id=>write(read().filter(v=>v.id!==id))};
+ items=read();ready('ข้อมูลเก็บในเบราว์เซอร์ของเครื่องนี้เท่านั้น ไม่ซิงก์ข้ามเครื่อง');
+}
+function ready(text){$('status').textContent=text;$('save').disabled=false;setType(type);render()}
+async function init(){
+ if(!window.claude?.use)return localStore();
+ const got=await Promise.race([Promise.all([claude.use('db'),claude.use('user')]),new Promise(r=>setTimeout(()=>r([null,null]),10000))]);
+ claude.use('downloads').then(d=>dl=d);
+ const [db,user]=got,uid=db&&user?await user.id():null;
+ if(!uid)return localStore();
+ const col='data/users/'+uid;
+ store={put:x=>{const{id,...v}=x;return db.doc(col+'/'+id).set(v)},del:id=>db.doc(col+'/'+id).delete()};
+ $('status').textContent='กำลังโหลดรายการ…';
+ db.collection(col).onSnapshot(s=>{
+  items=s.docs.map(d=>({...d.data(),id:d.id})).filter(valid);
+  ready('ซิงก์กับบัญชี Claude ของคุณ เปิดได้ทั้งคอมและมือถือ');
+ },()=>{$('status').textContent='โหลดข้อมูลไม่สำเร็จ ลองเปิดหน้าใหม่'});
+}
+const d0=today();$('month').value=d0.slice(0,7);reset();setType('out');render();
+const hot=window.claude?.hot,F=['amount','date','cat','desc','mode','month','from','to'];
+hot?.snapshot(()=>({type,editing,v:F.map(i=>$(i).value)}));
+const boot=s=>{if(s?.v){s.v.forEach((v,i)=>$(F[i]).value=v);editing=s.editing;setType(s.type);if(editing){$('cancel').hidden=false;$('formTitle').textContent='แก้ไขรายการ'}render()}init()};
+hot?.ready?hot.ready(boot):boot(hot?.data);
+</script>
+<script>
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
+$('report').onclick=()=>{
+ $('printFrame')?.remove();
+ const f=document.createElement('iframe');f.id='printFrame';f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+ f.onload=()=>{f.contentWindow.focus();f.contentWindow.print()};f.srcdoc=reportHTML();document.body.append(f);
+};
+</script>
+</body>
+</html>
